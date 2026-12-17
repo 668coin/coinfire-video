@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>视频站</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+<style>
+:root{
+  --bg:#f4f1ea; --surface:#fffdf8; --text:#1d1a14; --muted:#7a7466;
+  --border:#e3ddcf; --accent:#a97b16; --accent-text:#fffdf8; --danger:#c0392b;
+  --chip:#efe9db;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0b0b0e; --surface:#16161c; --text:#f2efe9; --muted:#9a97a3;
+    --border:#26262f; --accent:#e8b44a; --accent-text:#1d1a14; --chip:#1e1e26;
+  }
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);
+  font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased}
+button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
+input,select{font-family:inherit;color:var(--text)}
+.wrap{max-width:1024px;margin:0 auto;padding:16px 16px 96px}
+/* 密码页 */
+#gate{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50}
+.gate-card{background:var(--surface);border:1px solid var(--border);border-radius:16px;
+  padding:36px 28px;width:100%;max-width:360px;text-align:center}
+.gate-card h1{font-size:24px;margin-bottom:8px}
+.gate-card p{color:var(--muted);font-size:13px;margin-bottom:22px;line-height:1.6}
+.gate-card input{width:100%;padding:12px 18px;border:1px solid var(--border);border-radius:999px;
+  background:var(--bg);font-size:15px;outline:none;text-align:center}
+.gate-card input:focus{border-color:var(--accent)}
+.gate-card button{width:100%;margin-top:14px;padding:12px;border-radius:999px;
+  background:var(--accent);color:var(--accent-text);font-size:15px;font-weight:600}
+.gate-err{color:var(--danger);font-size:13px;margin-top:12px;min-height:18px}
+/* 首页顶部 */
+.search-row{display:flex;gap:10px}
+.search-row input{flex:1;padding:11px 18px;border:1px solid var(--border);border-radius:999px;
+  background:var(--surface);font-size:15px;outline:none;min-width:0}
+.search-row input:focus{border-color:var(--accent)}
+.btn-gold{background:var(--accent);color:var(--accent-text);border-radius:999px;
+  padding:11px 26px;font-size:15px;font-weight:600;white-space:nowrap}
+.source-row{display:flex;gap:10px;margin-top:12px;align-items:center}
+.source-row select{flex:1;min-width:0;padding:10px 16px;border:1px solid var(--border);
+  border-radius:999px;background:var(--surface);font-size:14px;outline:none}
+.btn-outline{border:1px solid var(--accent);color:var(--accent);border-radius:999px;
+  padding:10px 20px;font-size:14px;white-space:nowrap;background:transparent}
+.cats{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.cats.sub{margin-top:8px}
+.cat{padding:7px 16px;border-radius:999px;background:var(--chip);font-size:14px;color:var(--text)}
+.cat.on{background:var(--accent);color:var(--accent-text);font-weight:600}
+/* 海报网格 */
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}
+@media(min-width:640px){.grid{grid-template-columns:repeat(4,1fr)}}
+@media(min-width:1024px){.grid{grid-template-columns:repeat(6,1fr)}}
+.card{cursor:pointer}
+.poster{position:relative;aspect-ratio:3/4;border-radius:12px;overflow:hidden;background:var(--chip)}
+.poster img{width:100%;height:100%;object-fit:cover;display:block}
+.badge-score{position:absolute;top:6px;left:6px;background:rgba(0,0,0,.7);color:#e8b44a;
+  font-size:11px;padding:2px 7px;border-radius:999px}
+.badge-remark{position:absolute;bottom:6px;right:6px;background:rgba(0,0,0,.7);color:#fff;
+  font-size:11px;padding:2px 7px;border-radius:999px;max-width:90%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .name{font-size:14px;line-height:1.4;margin-top:8px;height:39px;overflow:hidden;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.card .meta{font-size:12px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pager{display:flex;justify-content:center;align-items:center;gap:16px;margin:24px 0 8px}
+.pager button{padding:9px 22px;border:1px solid var(--border);border-radius:999px;background:var(--surface);font-size:14px}
+.pager button:disabled{opacity:.4;cursor:default}
+.pager span{color:var(--muted);font-size:14px}
+.empty{text-align:center;color:var(--muted);padding:64px 20px;line-height:1.8;font-size:15px}
+.empty button{margin-top:16px}
+.err{background:var(--surface);border:1px solid var(--danger);color:var(--danger);
+  border-radius:12px;padding:14px 18px;margin-top:16px;font-size:14px;line-height:1.6}
+.loading{text-align:center;color:var(--muted);padding:48px 0;font-size:15px}
+.result-head{display:flex;justify-content:space-between;align-items:center;margin-top:18px;gap:10px}
+.result-head h2{font-size:17px}
+.result-head button{color:var(--accent);font-size:14px;white-space:nowrap}
+/* 详情 */
+.back{color:var(--accent);font-size:15px;padding:4px 0 12px}
+.player{position:relative;aspect-ratio:16/9;background:#000;border-radius:12px;overflow:hidden}
+.player video{width:100%;height:100%;display:block}
+.player .cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.85}
+.play-btn{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:64px;height:64px;border-radius:50%;background:var(--accent);color:var(--accent-text);
+  font-size:24px;display:flex;align-items:center;justify-content:center;padding-left:4px}
+.detail-title{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-top:16px}
+.detail-title h2{font-size:20px;line-height:1.35}
+.fav-btn{border:1px solid var(--accent);color:var(--accent);border-radius:999px;
+  padding:8px 18px;font-size:14px;white-space:nowrap}
+.fav-btn.on{background:var(--accent);color:var(--accent-text)}
+.detail-meta{color:var(--muted);font-size:13px;margin-top:6px;line-height:1.7}
+.detail-desc{font-size:14px;line-height:1.8;margin-top:12px;color:var(--text)}
+.sec-title{font-size:15px;font-weight:600;margin:20px 0 10px}
+.lines{display:flex;gap:8px;flex-wrap:wrap}
+.line-chip{padding:7px 16px;border-radius:999px;background:var(--chip);font-size:14px}
+.line-chip.on{background:var(--accent);color:var(--accent-text);font-weight:600}
+.eps{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+@media(min-width:640px){.eps{grid-template-columns:repeat(6,1fr)}}
+@media(min-width:1024px){.eps{grid-template-columns:repeat(8,1fr)}}
+.ep{padding:10px 4px;border-radius:12px;background:var(--surface);border:1px solid var(--border);
+  font-size:13px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ep.on{background:var(--danger);color:#fff;border-color:var(--danger);font-weight:600}
+.expand-btn{margin-top:12px;color:var(--accent);font-size:14px}
+/* 列表页 */
+.page-head{display:flex;justify-content:space-between;align-items:center;margin:6px 0 16px}
+.page-head h2{font-size:20px}
+.page-head button{color:var(--danger);font-size:14px}
+.list{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.list-row{display:flex;align-items:center;gap:12px;padding:12px 14px}
+.list-row+.list-row{border-top:1px solid var(--border)}
+.list-row .thumb{width:48px;height:64px;border-radius:8px;object-fit:cover;background:var(--chip);flex:none}
+.list-row .info{flex:1;min-width:0}
+.list-row .info .t{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.list-row .info .s{font-size:12px;color:var(--muted);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.del{color:var(--danger);font-size:14px;padding:6px 4px;flex:none}
+.badge-custom{display:inline-block;background:var(--chip);color:var(--accent);font-size:11px;
+  padding:1px 8px;border-radius:999px;margin-left:8px;vertical-align:2px}
+/* 添加源 */
+.add-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:18px;margin-bottom:18px}
+.add-card h3{font-size:15px;margin-bottom:14px}
+.add-card input{width:100%;padding:11px 18px;border:1px solid var(--border);border-radius:999px;
+  background:var(--bg);font-size:14px;outline:none;margin-bottom:12px}
+.add-card input:focus{border-color:var(--accent)}
+.add-card .btn-gold{width:100%}
+.add-card textarea{width:100%;padding:12px 16px;border:1px solid var(--border);border-radius:12px;
+  background:var(--bg);font-size:13px;outline:none;margin-bottom:12px;min-height:88px;resize:vertical;
+  font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--text)}
+.add-card textarea:focus{border-color:var(--accent)}
+.btn-row{display:flex;gap:10px}
+.btn-row .btn-gold,.btn-row .btn-outline{flex:1;padding:11px 10px}
+/* 底部页签 */
+.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--surface);
+  border-top:1px solid var(--border);display:flex;z-index:40;
+  padding-bottom:env(safe-area-inset-bottom)}
+.tabs button{flex:1;padding:14px 0 12px;font-size:14px;color:var(--muted)}
+.tabs button.on{color:var(--accent);font-weight:700}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+
+<!-- 密码登录页：前端门帘，只存 SHA-256 哈希不存明文；改密码时把下面 PASSWORD_HASH 换成新密码的 SHA-256。
+     注意：这只是前端遮挡，懂技术的人能绕过；真正的防护靠部署后在 Cloudflare Access 里加访问控制。 -->
+<div id="gate" class="hidden">
+  <div class="gate-card">
+    <h1>视频站</h1>
+    <p>私人站点，输入密码进入。<br>密码可在页面代码里修改（改哈希值）。</p>
+    <input id="gate-pwd" type="password" placeholder="请输入密码" autocomplete="current-password">
+    <button id="gate-btn">进入</button>
+    <div class="gate-err" id="gate-err"></div>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <div class="wrap" id="main"></div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="home">首页</button>
+    <button data-tab="fav">收藏</button>
+    <button data-tab="hist">历史</button>
+    <button data-tab="sources">视频源</button>
+  </nav>
+</div>
+
+<script>
+"use strict";
+/* ===== 密码门帘 =====
+   下面只存默认密码的 SHA-256 哈希，不写明文。
+   改密码：算出新密码的 SHA-256（小写十六进制），替换 PASSWORD_HASH。
+   这只是前端遮挡，真正的防护靠 Cloudflare Access。 */
+const PASSWORD_HASH = "dca3af231e5e1c6bf93f35a3fdd1c235c9fea05821696d4c1fcf718743f0fe00";
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
+  set(k, v){ localStorage.setItem(k, JSON.stringify(v)); }
+};
+
+/* ===== 状态 ===== */
+let sources = store.get("cf_sources", []);        // [{key,name,apiUrl}] 全部为用户自加，无内置源
+let favorites = store.get("cf_favorites", []);    // [{sourceKey,sourceName,vodId,name,pic,year,type,remark,score}]
+let history = store.get("cf_history", []);        // [{sourceKey,sourceName,vodId,name,pic,epName,position,ts}]
+let tab = "home";
+let curSourceKey = sources.length ? sources[0].key : "";
+let classes = [], curCat = "", curSub = "", page = 1, pageCount = 1;
+let mode = "browse"; // browse | search
+let searchKw = "", searchResults = [];
+let detail = null;   // {source, vod, lines:[{name,eps:[{name,url}]}], lineIdx, epIdx}
+let hls = null, epsExpanded = false;
+
+const curSource = () => sources.find(s => s.key === curSourceKey) || sources[0];
+
+/* ===== MacCMS 接口 ===== */
+function apiUrl(src, params){
+  const base = src.apiUrl.trim();
+  const sep = base.includes("?") ? "&" : "?";
+  return base + sep + new URLSearchParams(params).toString();
+}
+async function fetchApi(src, params){
+  let resp;
+  try{ resp = await fetch(apiUrl(src, params)); }
+  catch(e){
+    throw new Error("无法连接源「" + src.name + "」：可能是接口地址不对、源站已失效，或源站不支持跨域（CORS）导致浏览器拦截。");
+  }
+  if(!resp.ok) throw new Error("源「" + src.name + "」返回 HTTP " + resp.status + "，接口可能已失效。");
+  try{ return await resp.json(); }
+  catch(e){ throw new Error("源「" + src.name + "」返回的不是 JSON，请确认接口地址是 MacCMS 采集接口（形如 …/api.php/provide/vod/）。"); }
+}
+function normVod(v, src){
+  return {
+    sourceKey: src.key, sourceName: src.name,
+    vodId: v.vod_id, name: v.vod_name || "未命名",
+    pic: v.vod_pic || "", year: v.vod_year || "",
+    type: v.type_name || "", remark: v.vod_remarks || "",
+    score: v.vod_score && Number(v.vod_score) > 0 ? Number(v.vod_score).toFixed(1) : ""
+  };
+}
+
+/* ===== 渲染：通用 ===== */
+function posterCard(v){
+  return `<div class="card" onclick="openDetail('${esc(v.sourceKey)}',${Number(v.vodId)})">
+    <div class="poster">
+      ${v.pic ? `<img src="${esc(v.pic)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
+      ${v.score ? `<span class="badge-score">${esc(v.score)}</span>` : ""}
+      ${v.remark ? `<span class="badge-remark">${esc(v.remark)}</span>` : ""}
+    </div>
+    <div class="name">${esc(v.name)}</div>
+    <div class="meta">${esc([v.year, v.type].filter(Boolean).join(" · "))}</div>
+  </div>`;
+}
+function setTabs(){
+  document.querySelectorAll("#tabs button").forEach(b =>
+    b.classList.toggle("on", b.dataset.tab === tab));
+}
+function show(html){ $("#main").innerHTML = html; setTabs(); window.scrollTo(0,0); }
+
+/* ===== 首页 ===== */
+function homeShell(inner){
+  const opts = sources.map(s =>
+    `<option value="${esc(s.key)}" ${s.key===curSourceKey?"selected":""}>${esc(s.name)}</option>`).join("");
+  const topCats = classes.filter(c => !c.type_pid || Number(c.type_pid) === 0);
+  const subCats = curCat ? classes.filter(c => String(c.type_pid) === String(curCat)) : [];
+  return `
+  <div class="search-row">
+    <input id="kw" placeholder="搜片名，全源一起搜" value="${esc(searchKw)}"
+      onkeydown="if(event.key==='Enter')doSearch()">
+    <button class="btn-gold" onclick="doSearch()">搜索</button>
+  </div>
+  <div class="source-row">
+    <select onchange="switchSource(this.value)">${opts || '<option value="">暂无视频源</option>'}</select>
+    <button class="btn-outline" onclick="goTab('sources')">源管理</button>
+  </div>
+  ${mode === "browse" && sources.length ? `
+  <div class="cats">
+    <button class="cat ${!curCat?"on":""}" onclick="pickCat('')">最新</button>
+    ${topCats.map(c => `<button class="cat ${String(curCat)===String(c.type_id)?"on":""}"
+      onclick="pickCat('${esc(c.type_id)}')">${esc(c.type_name)}</button>`).join("")}
+  </div>
+  ${subCats.length ? `<div class="cats sub">
+    ${subCats.map(c => `<button class="cat ${String(curSub)===String(c.type_id)?"on":""}"
+      onclick="pickSub('${esc(c.type_id)}')">${esc(c.type_name)}</button>`).join("")}
+  </div>` : ""}` : ""}
+  ${inner}`;
+}
+function emptySourcesHtml(){
+  return `<div class="empty">还没有添加任何视频源。<br>本站不内置源，请先添加你自己的 MacCMS 接口。
+    <br><button class="btn-gold" onclick="goTab('sources')">去源管理添加</button></div>`;
+}
+async function renderHome(){
+  tab = "home"; detail = null; stopPlayer();
+  if(!sources.length){ show(homeShell(emptySourcesHtml())); return; }
+  if(mode === "search"){
+    show(homeShell(`
+      <div class="result-head"><h2>「${esc(searchKw)}」的搜索结果 · ${searchResults.length}条</h2>
+      <button onclick="backBrowse()">× 返回浏览</button></div>
+      ${searchResults.length
+        ? `<div class="grid">${searchResults.map(posterCard).join("")}</div>`
+        : `<div class="empty">没有搜到，换个关键词或检查源是否可用。</div>`}`));
+    return;
+  }
+  show(homeShell(`<div class="loading">加载中…</div>`));
+  const src = curSource(); curSourceKey = src.key;
+  try{
+    const params = {ac:"list", pg:page};
+    const t = curSub || curCat;
+    if(t) params.t = t;
+    const data = await fetchApi(src, params);
+    if(Array.isArray(data.class) && data.class.length) classes = data.class;
+    pageCount = Number(data.pagecount) || 1;
+    const list = (data.list || []).map(v => normVod(v, src));
+    show(homeShell(list.length ? `
+      <div class="grid">${list.map(posterCard).join("")}</div>
+      <div class="pager">
+        <button ${page<=1?"disabled":""} onclick="goPage(${page-1})">上一页</button>
+        <span>${page} / ${pageCount}</span>
+        <button ${page>=pageCount?"disabled":""} onclick="goPage(${page+1})">下一页</button>
+      </div>` : `<div class="empty">这个分类下暂时没有内容。</div>`));
+  }catch(e){
+    show(homeShell(`<div class="err">${esc(e.message)}</div>`));
+  }
+}
+function switchSource(key){ curSourceKey = key; classes = []; curCat = ""; curSub = ""; page = 1; mode = "browse"; renderHome(); }
+function pickCat(id){ curCat = id; curSub = ""; page = 1; renderHome(); }
+function pickSub(id){ curSub = (String(curSub) === String(id)) ? "" : id; page = 1; renderHome(); }
+function goPage(p){ page = Math.min(Math.max(1, p), pageCount); renderHome(); }
+function backBrowse(){ mode = "browse"; searchKw = ""; renderHome(); }
+async function doSearch(){
+  const kw = $("#kw").value.trim();
+  if(!kw) return;
+  if(!sources.length){ show(homeShell(emptySourcesHtml())); return; }
+  searchKw = kw; mode = "search"; tab = "home";
+  show(homeShell(`<div class="loading">全源搜索中…</div>`));
+  const settled = await Promise.allSettled(sources.map(async src => {
+    const data = await fetchApi(src, {ac:"list", wd:kw});
+    return (data.list || []).map(v => normVod(v, src));
+  }));
+  searchResults = settled.flatMap(r => r.status === "fulfilled" ? r.value : []);
+  const failed = settled.filter(r => r.status === "rejected").length;
+  renderHome().then(() => {
+    if(failed && !searchResults.length){
+      $("#main").insertAdjacentHTML("beforeend",
+        `<div class="err">${failed} 个源请求失败，可能是跨域（CORS）被浏览器拦截或接口失效，可到源管理检查接口地址。</div>`);
+    }
+  });
+}
+/* ===== 详情与播放 ===== */
+function parseLines(vod){
+  const froms = String(vod.vod_play_from || "").split("$$$");
+  const urls = String(vod.vod_play_url || "").split("$$$");
+  return urls.map((u, i) => ({
+    name: froms[i] || ("线路" + (i + 1)),
+    eps: u.split("#").filter(Boolean).map(part => {
+      const idx = part.indexOf("$");
+      return idx >= 0
+        ? {name: part.slice(0, idx) || "播放", url: part.slice(idx + 1)}
+        : {name: "播放", url: part};
+    }).filter(e => e.url)
+  })).filter(l => l.eps.length);
+}
+async function openDetail(sourceKey, vodId){
+  const src = sources.find(s => s.key === sourceKey);
+  if(!src) return;
+  show(`<button class="back" onclick="renderHome()">‹ 返回</button><div class="loading">加载详情…</div>`);
+  try{
+    const data = await fetchApi(src, {ac:"detail", ids:vodId});
+    const vod = (data.list || [])[0];
+    if(!vod) throw new Error("没有取到这部影片的详情，可能已被源站删除。");
+    detail = {source: src, vod, lines: parseLines(vod), lineIdx: 0, epIdx: -1};
+    epsExpanded = false;
+    renderDetail();
+  }catch(e){
+    show(`<button class="back" onclick="renderHome()">‹ 返回</button><div class="err">${esc(e.message)}</div>`);
+  }
+}
+function isFav(){
+  return detail && favorites.some(f =>
+    f.sourceKey === detail.source.key && String(f.vodId) === String(detail.vod.vod_id));
+}
+function renderDetail(){
+  const v = detail.vod, nv = normVod(v, detail.source);
+  const line = detail.lines[detail.lineIdx];
+  const eps = line ? line.eps : [];
+  const shownEps = epsExpanded ? eps : eps.slice(0, 60);
+  const meta = [v.vod_year, v.type_name, v.vod_area, v.vod_remarks].filter(Boolean).join(" · ");
+  show(`
+  <button class="back" onclick="renderHome()">‹ 返回</button>
+  <div class="player" id="player">
+    ${nv.pic ? `<img class="cover" src="${esc(nv.pic)}" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}
+    <button class="play-btn" onclick="playEp(${detail.lineIdx},${detail.epIdx >= 0 ? detail.epIdx : 0})">▶</button>
+  </div>
+  <div class="detail-title">
+    <h2>${esc(nv.name)}</h2>
+    <button class="fav-btn ${isFav()?"on":""}" onclick="toggleFav()">${isFav()?"已收藏":"收藏"}</button>
+  </div>
+  <div class="detail-meta">${esc(meta)}</div>
+  ${v.vod_director ? `<div class="detail-meta">导演：${esc(v.vod_director)}</div>` : ""}
+  ${v.vod_actor ? `<div class="detail-meta">主演：${esc(v.vod_actor)}</div>` : ""}
+  ${v.vod_content ? `<div class="detail-desc">${esc(String(v.vod_content).replace(/<[^>]+>/g, ""))}</div>` : ""}
+  ${detail.lines.length ? `
+  <div class="sec-title">播放线路</div>
+  <div class="lines">${detail.lines.map((l, i) =>
+    `<button class="line-chip ${i===detail.lineIdx?"on":""}" onclick="pickLine(${i})">${esc(l.name)}</button>`).join("")}
+  </div>
+  <div class="sec-title">选集</div>
+  <div class="eps">${shownEps.map((e, i) =>
+    `<button class="ep ${i===detail.epIdx?"on":""}" title="${esc(e.name)}"
+      onclick="playEp(${detail.lineIdx},${i})">${esc(e.name)}</button>`).join("")}
+  </div>
+  ${eps.length > 60 ? `<button class="expand-btn" onclick="epsExpanded=!epsExpanded;renderDetail()">
+    ${epsExpanded ? "收起" : "展开全部 " + eps.length + " 集"}</button>` : ""}`
+  : `<div class="err">这个源没有返回可播放的线路。</div>`}`);
+}
+function pickLine(i){ detail.lineIdx = i; detail.epIdx = -1; epsExpanded = false; renderDetail(); }
+function stopPlayer(){
+  if(hls){ hls.destroy(); hls = null; }
+}
+function playEp(lineIdx, epIdx){
+  if(!detail || !detail.lines[lineIdx]) return;
+  const ep = detail.lines[lineIdx].eps[epIdx];
+  if(!ep) return;
+  detail.lineIdx = lineIdx; detail.epIdx = epIdx;
+  const url = ep.url.trim();
+  const isStream = /\.m3u8(\?|$)/i.test(url) || /\.mp4(\?|$)/i.test(url);
+  if(!isStream){ window.open(url, "_blank"); renderDetail(); return; }
+  renderDetail();
+  const box = $("#player");
+  box.innerHTML = `<video id="video" controls autoplay playsinline></video>`;
+  const video = $("#video");
+  stopPlayer();
+  if(/\.m3u8(\?|$)/i.test(url) && window.Hls && Hls.isSupported()){
+    hls = new Hls();
+    hls.loadSource(url);
+    hls.attachMedia(video);
+  }else{
+    video.src = url;
+  }
+  // 续播：同片同集有历史位置则跳到该处
+  const h = history.find(x => x.sourceKey === detail.source.key &&
+    String(x.vodId) === String(detail.vod.vod_id) && x.epName === ep.name);
+  if(h && h.position > 5){
+    video.addEventListener("loadedmetadata", () => { video.currentTime = h.position; }, {once:true});
+  }
+  let lastSave = 0;
+  video.addEventListener("timeupdate", () => {
+    if(Date.now() - lastSave > 5000){ lastSave = Date.now(); saveHistory(ep, video.currentTime); }
+  });
+  video.addEventListener("pause", () => saveHistory(ep, video.currentTime));
+  saveHistory(ep, h ? h.position : 0);
+  window.scrollTo(0, 0);
+}
+function saveHistory(ep, position){
+  if(!detail) return;
+  const nv = normVod(detail.vod, detail.source);
+  history = history.filter(x => !(x.sourceKey === nv.sourceKey && String(x.vodId) === String(nv.vodId)));
+  history.unshift({
+    sourceKey: nv.sourceKey, sourceName: nv.sourceName, vodId: nv.vodId,
+    name: nv.name, pic: nv.pic, epName: ep.name,
+    position: Math.floor(position || 0), ts: Date.now()
+  });
+  history = history.slice(0, 100);
+  store.set("cf_history", history);
+}
+function toggleFav(){
+  if(!detail) return;
+  const nv = normVod(detail.vod, detail.source);
+  if(isFav()){
+    favorites = favorites.filter(f => !(f.sourceKey === nv.sourceKey && String(f.vodId) === String(nv.vodId)));
+  }else{
+    favorites.unshift(nv);
+  }
+  store.set("cf_favorites", favorites);
+  renderDetail();
+}
+
+/* ===== 收藏 / 历史 / 源管理 ===== */
+function fmtPos(sec){
+  sec = Math.floor(sec || 0);
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return m + ":" + String(s).padStart(2, "0");
+}
+function renderFav(){
+  tab = "fav"; detail = null; stopPlayer();
+  show(`<div class="page-head"><h2>我的收藏</h2></div>
+    ${favorites.length
+      ? `<div class="grid" style="margin-top:0">${favorites.map(posterCard).join("")}</div>`
+      : `<div class="empty">还没有收藏，播放页点「收藏」就会出现在这里。</div>`}`);
+}
+function renderHist(){
+  tab = "hist"; detail = null; stopPlayer();
+  show(`<div class="page-head"><h2>观看历史</h2>
+      ${history.length ? `<button onclick="clearHist()">清空全部</button>` : ""}</div>
+    ${history.length ? `<div class="list">${history.map((h, i) => `
+      <div class="list-row">
+        ${h.pic ? `<img class="thumb" src="${esc(h.pic)}" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">`
+                : `<div class="thumb"></div>`}
+        <div class="info" onclick="openDetail('${esc(h.sourceKey)}',${Number(h.vodId)})" style="cursor:pointer">
+          <div class="t">${esc(h.name)}</div>
+          <div class="s">${esc(h.sourceName)} · ${esc(h.epName)} · 看到 ${fmtPos(h.position)}</div>
+        </div>
+        <button class="del" onclick="delHist(${i})">删除</button>
+      </div>`).join("")}</div>`
+    : `<div class="empty">还没有观看记录。</div>`}`);
+}
+function delHist(i){ history.splice(i, 1); store.set("cf_history", history); renderHist(); }
+function clearHist(){ history = []; store.set("cf_history", history); renderHist(); }
+
+function renderSources(){
+  tab = "sources"; detail = null; stopPlayer();
+  show(`<div class="page-head"><h2>视频源</h2><button onclick="logout()">退出登录</button></div>
+  <div class="add-card">
+    <h3>添加自加源</h3>
+    <input id="src-name" placeholder="源名，例如：我的源">
+    <input id="src-url" placeholder="接口地址，例如 https://example.com/api.php/provide/vod/">
+    <button class="btn-gold" onclick="addSource()">添加</button>
+    <div class="gate-err" id="src-err"></div>
+  </div>
+  <div class="add-card">
+    <h3>导入 / 导出源列表</h3>
+    <textarea id="import-json" placeholder='粘贴 JSON 数组，例如 [{"name":"源名","apiUrl":"https://…/api.php/provide/vod/"}]，也支持 {"sources":[…]} 格式'></textarea>
+    <div class="btn-row">
+      <button class="btn-gold" onclick="importSources()">导入源列表</button>
+      <button class="btn-outline" onclick="exportSources()">导出源列表</button>
+    </div>
+    <div class="gate-err" id="import-msg"></div>
+  </div>
+  ${sources.length ? `<div class="list">${sources.map((s, i) => `
+    <div class="list-row">
+      <div class="info">
+        <div class="t">${esc(s.name)}<span class="badge-custom">自加</span></div>
+        <div class="s">${esc(s.apiUrl)}</div>
+      </div>
+      <button class="del" onclick="delSource(${i})">删除</button>
+    </div>`).join("")}</div>`
+  : `<div class="empty">暂无视频源，在上方添加你的 MacCMS 接口后即可浏览、搜索和播放。</div>`}`);
+}
+async function addSource(){
+  const name = $("#src-name").value.trim();
+  const apiUrl = $("#src-url").value.trim();
+  const err = $("#src-err");
+  if(!name || !apiUrl){ err.textContent = "源名和接口地址都要填。"; return; }
+  if(!/^https?:\/\//i.test(apiUrl)){ err.textContent = "接口地址要以 http:// 或 https:// 开头。"; return; }
+  const src = {key: "u" + Date.now().toString(36), name, apiUrl};
+  err.textContent = "正在探活接口…";
+  try{
+    await fetchApi(src, {ac:"list", pg:1});
+  }catch(e){
+    err.textContent = e.message + "（仍可保存？请检查地址后再添加）";
+    return;
+  }
+  sources.push(src);
+  store.set("cf_sources", sources);
+  if(!curSourceKey) curSourceKey = src.key;
+  renderSources();
+}
+function importSources(){
+  const msg = $("#import-msg");
+  let parsed;
+  try{ parsed = JSON.parse($("#import-json").value.trim()); }
+  catch(e){ msg.textContent = "JSON 格式不对，请检查粘贴内容。"; return; }
+  const arr = Array.isArray(parsed) ? parsed
+    : (parsed && Array.isArray(parsed.sources) ? parsed.sources : null);
+  if(!arr){ msg.textContent = "格式应为 [{name, apiUrl}] 数组，或 {sources:[…]}。"; return; }
+  const existing = new Set(sources.map(s => s.apiUrl.trim()));
+  let added = 0, skipped = 0;
+  for(const item of arr){
+    const name = String(item && item.name || "").trim();
+    const apiUrl = String(item && item.apiUrl || "").trim();
+    if(!name || !/^https?:\/\//i.test(apiUrl) || existing.has(apiUrl)){ skipped++; continue; }
+    sources.push({key: "u" + Date.now().toString(36) + added, name, apiUrl});
+    existing.add(apiUrl);
+    added++;
+  }
+  store.set("cf_sources", sources);
+  if(!curSourceKey && sources.length) curSourceKey = sources[0].key;
+  renderSources();
+  $("#import-msg").textContent = "导入完成：新增 " + added + " 个，跳过 " + skipped + " 个（重复或格式不对）。";
+}
+async function exportSources(){
+  const msg = $("#import-msg");
+  const json = JSON.stringify(sources.map(s => ({name: s.name, apiUrl: s.apiUrl})), null, 2);
+  try{
+    await navigator.clipboard.writeText(json);
+    msg.textContent = "已复制 " + sources.length + " 个源的 JSON 到剪贴板。";
+  }catch(e){
+    $("#import-json").value = json;
+    msg.textContent = "剪贴板不可用，已把 JSON 填到上方文本框，请手动复制。";
+  }
+}
+function delSource(i){
+  const removed = sources.splice(i, 1)[0];
+  store.set("cf_sources", sources);
+  if(removed && removed.key === curSourceKey){
+    curSourceKey = sources.length ? sources[0].key : "";
+    classes = []; curCat = ""; curSub = ""; page = 1;
+  }
+  renderSources();
+}
+
+function goTab(t){
+  if(t === "home") renderHome();
+  else if(t === "fav") renderFav();
+  else if(t === "hist") renderHist();
+  else renderSources();
+}
+document.querySelectorAll("#tabs button").forEach(b =>
+  b.addEventListener("click", () => goTab(b.dataset.tab)));
+
+/* ===== 密码门帘逻辑 ===== */
+async function sha256(text){
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+const AUTH_KEY = "cf_auth_until";
+const AUTH_DAYS = 30;
+async function tryEnter(){
+  const pwd = $("#gate-pwd").value;
+  if(await sha256(pwd) === PASSWORD_HASH){
+    // 登录一次记住 30 天：localStorage 存到期时间戳
+    localStorage.setItem(AUTH_KEY, String(Date.now() + AUTH_DAYS * 24 * 3600 * 1000));
+    enterApp();
+  }else{
+    $("#gate-err").textContent = "密码不对，再试一次。";
+  }
+}
+function logout(){
+  localStorage.removeItem(AUTH_KEY);
+  stopPlayer();
+  $("#app").classList.add("hidden");
+  $("#gate").classList.remove("hidden");
+  $("#gate-pwd").value = "";
+  $("#gate-err").textContent = "";
+  $("#gate-pwd").focus();
+}
+function enterApp(){
+  $("#gate").classList.add("hidden");
+  $("#app").classList.remove("hidden");
+  renderHome();
+}
+$("#gate-btn").addEventListener("click", tryEnter);
+$("#gate-pwd").addEventListener("keydown", e => { if(e.key === "Enter") tryEnter(); });
+const authUntil = Number(localStorage.getItem(AUTH_KEY) || 0);
+if(authUntil > Date.now()){ enterApp(); }
+else{
+  localStorage.removeItem(AUTH_KEY);
+  $("#gate").classList.remove("hidden");
+  $("#gate-pwd").focus();
+}
+</script>
+</body>
+</html>
