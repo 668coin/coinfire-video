@@ -127,6 +127,7 @@ input,select{font-family:inherit;color:var(--text)}
   background:var(--bg);font-size:13px;outline:none;margin-bottom:12px;min-height:88px;resize:vertical;
   font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--text)}
 .add-card textarea:focus{border-color:var(--accent)}
+.add-card .hint{color:var(--muted);font-size:12px;line-height:1.6;margin-top:10px}
 .btn-row{display:flex;gap:10px}
 .btn-row .btn-gold,.btn-row .btn-outline{flex:1;padding:11px 10px}
 /* 底部页签 */
@@ -177,6 +178,7 @@ const store = {
 
 /* ===== 状态 ===== */
 let sources = store.get("cf_sources", []);        // [{key,name,apiUrl}] 全部为用户自加，无内置源
+let proxyPrefix = store.get("cf_proxy", "");      // 用户自填接口代理前缀，留空用公共代理
 let favorites = store.get("cf_favorites", []);    // [{sourceKey,sourceName,vodId,name,pic,year,type,remark,score}]
 let history = store.get("cf_history", []);        // [{sourceKey,sourceName,vodId,name,pic,epName,position,ts}]
 let tab = "home";
@@ -195,15 +197,33 @@ function apiUrl(src, params){
   const sep = base.includes("?") ? "&" : "?";
   return base + sep + new URLSearchParams(params).toString();
 }
+/* 公共 CORS 代理：源站不支持跨域时自动重试（只用于接口请求，播放和海报直连） */
+const PUBLIC_PROXIES = [
+  "https://api.allorigins.win/raw?url=",
+  "https://api.codetabs.com/v1/proxy?quest="
+];
+async function fetchJson(url, timeoutMs){
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try{
+    const resp = await fetch(url, {signal: ctrl.signal});
+    if(!resp.ok) throw new Error("HTTP " + resp.status);
+    return await resp.json();
+  }finally{ clearTimeout(timer); }
+}
 async function fetchApi(src, params){
-  let resp;
-  try{ resp = await fetch(apiUrl(src, params)); }
-  catch(e){
-    throw new Error("无法连接源「" + src.name + "」：可能是接口地址不对、源站已失效，或源站不支持跨域（CORS）导致浏览器拦截。");
+  const target = apiUrl(src, params);
+  // 1) 直连
+  try{ return await fetchJson(target, 12000); }catch(e){ /* 继续走代理 */ }
+  // 2) 代理重试：用户自填代理优先，其后公共代理按序
+  const prefixes = [];
+  if(proxyPrefix && proxyPrefix.trim()) prefixes.push(proxyPrefix.trim());
+  prefixes.push(...PUBLIC_PROXIES);
+  for(const prefix of prefixes){
+    try{ return await fetchJson(prefix + encodeURIComponent(target), 20000); }
+    catch(e){ /* 试下一个代理 */ }
   }
-  if(!resp.ok) throw new Error("源「" + src.name + "」返回 HTTP " + resp.status + "，接口可能已失效。");
-  try{ return await resp.json(); }
-  catch(e){ throw new Error("源「" + src.name + "」返回的不是 JSON，请确认接口地址是 MacCMS 采集接口（形如 …/api.php/provide/vod/）。"); }
+  throw new Error("无法连接源「" + src.name + "」：直连和代理都失败，可能是接口地址不对或源站已失效。");
 }
 function normVod(v, src){
   return {
@@ -318,7 +338,7 @@ async function doSearch(){
   renderHome().then(() => {
     if(failed && !searchResults.length){
       $("#main").insertAdjacentHTML("beforeend",
-        `<div class="err">${failed} 个源请求失败，可能是跨域（CORS）被浏览器拦截或接口失效，可到源管理检查接口地址。</div>`);
+        `<div class="err">${failed} 个源请求失败（直连和代理都失败），可能是接口失效，可到源管理检查接口地址或代理设置。</div>`);
     }
   });
 }
@@ -502,6 +522,13 @@ function renderSources(){
     </div>
     <div class="gate-err" id="import-msg"></div>
   </div>
+  <div class="add-card">
+    <h3>接口代理</h3>
+    <input id="proxy-prefix" placeholder="代理前缀，例如 https://你的代理/?url=" value="${esc(proxyPrefix)}">
+    <button class="btn-gold" onclick="saveProxy()">保存</button>
+    <div class="gate-err" id="proxy-msg"></div>
+    <p class="hint">源站不支持跨域时接口请求会自动走代理。留空用公共代理；填自己的代理前缀则优先用它。</p>
+  </div>
   ${sources.length ? `<div class="list">${sources.map((s, i) => `
     <div class="list-row">
       <div class="info">
@@ -564,6 +591,11 @@ async function exportSources(){
     $("#import-json").value = json;
     msg.textContent = "剪贴板不可用，已把 JSON 填到上方文本框，请手动复制。";
   }
+}
+function saveProxy(){
+  proxyPrefix = $("#proxy-prefix").value.trim();
+  store.set("cf_proxy", proxyPrefix);
+  $("#proxy-msg").textContent = proxyPrefix ? "已保存，接口请求优先走你的代理。" : "已清空，接口请求用公共代理自动重试。";
 }
 function delSource(i){
   const removed = sources.splice(i, 1)[0];
